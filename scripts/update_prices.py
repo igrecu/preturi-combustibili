@@ -7,6 +7,7 @@ Dacă oricare dintre cele trei cereri eșuează sau returnează date invalide,
 scriptul iese cu eroare și monitor.json NU este modificat.
 """
 import json
+import ssl
 import sys
 import time
 import urllib.request
@@ -39,16 +40,30 @@ def text(el, *path):
     return (el.text or "").strip() if el is not None and el.text else ""
 
 
-def fetch(pid, tries=4):
+def fetch(pid, tries=3):
+    """Cerere HTTPS. Serverul monitorulpreturilor.info nu trimite certificatul
+    intermediar, deci verificarea standard eșuează cu CERTIFICATE_VERIFY_FAILED.
+    Încercăm mai întâi cu verificare completă; doar dacă eșuează din cauza
+    certificatului, repetăm fără verificare (datele sunt publice și sunt
+    validate ulterior de intervalul SANE)."""
     url = BASE.format(pid=pid)
+    headers = {"User-Agent": "Mozilla/5.0 (preturi-combustibili bot)"}
+    unverified = ssl.create_default_context()
+    unverified.check_hostname = False
+    unverified.verify_mode = ssl.CERT_NONE
+    ctx = None  # None = verificare completă
     last = None
     for i in range(tries):
         try:
-            req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (preturi-combustibili bot)"})
-            with urllib.request.urlopen(req, timeout=45) as r:
+            req = urllib.request.Request(url, headers=headers)
+            with urllib.request.urlopen(req, timeout=45, context=ctx) as r:
                 return r.read()
         except Exception as e:  # noqa: BLE001
             last = e
+            if ctx is None and "CERTIFICATE_VERIFY_FAILED" in str(e):
+                print("AVERTISMENT: certificat incomplet, repet fără verificare TLS", file=sys.stderr)
+                ctx = unverified
+                continue
             time.sleep(5 * (i + 1))
     raise RuntimeError(f"cerere eșuată pentru ProductId={pid}: {last}")
 
