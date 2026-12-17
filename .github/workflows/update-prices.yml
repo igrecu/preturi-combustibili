@@ -1,0 +1,35 @@
+name: Update fuel prices
+
+on:
+  schedule:
+    - cron: "45 3 * * *"   # zilnic, ~05:45-06:45 ora României (în funcție de ora de vară)
+  workflow_dispatch:        # rulare manuală din tab-ul Actions
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-prices
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch prices from Monitorul Prețurilor
+        run: python3 scripts/update_prices.py
+
+      - name: Commit and push if changed
+        run: |
+          if git diff --quiet -- monitor.json; then
+            echo "Nicio schimbare."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add monitor.json
+          git commit -m "Actualizare prețuri $(TZ=Europe/Bucharest date +%d/%m/%Y)"
+          git push
